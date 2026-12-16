@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>குரல் கணக்கு · Voice Ledger</title>
+<style>
+:root{--paper:#f3f7f4;--card:#fff;--ink:#17233b;--line:#b9cfd6;--cloth:#a3172f;--got:#146c43;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--paper:#10192a;--card:#18243a;--ink:#e8eef8;--line:#34476a;--cloth:#d9475f;--got:#5fd39a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Noto Sans Tamil",system-ui,sans-serif}
+header{background:var(--cloth);color:#fff;padding:16px;border-bottom:6px double #f0c96b}
+main,header div{max-width:640px;margin:auto}
+main{padding:16px}
+h1{margin:0;font-size:1.6rem}h2{font-size:1.1rem;margin:28px 0 8px}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px}
+button{cursor:pointer}
+#mic{display:block;width:100%;background:var(--cloth);color:#fff;font-size:1.3rem;padding:20px;margin:12px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.row>*{flex:1;min-width:110px}
+.wrap{overflow-x:auto;background:var(--card)}
+table{width:100%;border-collapse:collapse}
+th,td{border-bottom:1px solid var(--line);padding:8px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+.g{color:var(--cloth)}.r{color:var(--got)}
+</style>
+</head>
+<body>
+<header><div><h1>குரல் கணக்கு</h1>Voice Ledger</div></header>
+<main>
+<div class="row"><select id="lang" aria-label="Language"><option value="ta-IN">தமிழ்</option><option value="en-IN">English</option></select></div>
+<button id="mic">🎤 பேசுங்கள் / Speak</button>
+<div class="row"><input id="text" placeholder="ரவிக்கு 500 ரூபாய் கொடுத்தேன்"><button id="read" style="flex:0">Read</button></div>
+<p id="msg" role="status">Say a name, an amount, and gave or received.</p>
+<div id="confirm" hidden>
+  <div class="row">
+    <input id="name" placeholder="பெயர் / Name">
+    <input id="amt" type="number" min="1" placeholder="₹ Amount">
+    <select id="type"><option value="">Choose type</option><option value="given">கொடுத்தது / I gave</option><option value="got">வாங்கியது / I received</option></select>
+  </div>
+  <div class="row"><button id="save">Save entry</button><button id="cancel">Cancel</button></div>
+</div>
+
+<h2>மாத அறிக்கை / Monthly report</h2>
+<div class="row"><input id="month" type="month"><select id="who" aria-label="Person"></select><button id="csv">Download CSV</button></div>
+<div class="wrap"><table id="summary"></table></div>
+<h2>பதிவுகள் / Entries</h2>
+<div class="wrap"><table id="entries"></table></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const KEY='ledger-v1';
+let data=[];
+try{data=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));return true}catch(e){return false}};
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const names=()=>[...new Set(data.map(e=>e.name))].sort();
+
+function parse(s){
+  const t=s.toLowerCase().replace(/(\d),(?=\d)/g,'$1').trim();
+  let amt='',m=t.match(/(\d+(?:\.\d+)?)\s*(ஆயிரம்|thousand|லட்சம்|lakh)?/);
+  if(m) amt=+m[1]*(/ஆயிரம்|thousand/.test(m[2])?1e3:/லட்சம்|lakh/.test(m[2])?1e5:1);
+  let type='';
+  if(/(கொடுத்த|குடுத்த|தந்த|கொடுத்துட்ட|குடுத்துட்ட|அனுப்பின)(ேன்|ோம்)/.test(t)) type='given';
+  else if(/(கொடுத்த|குடுத்த|தந்த|அனுப்பின)(ார்|ான்|ாள்|ாங்க)/.test(t)) type='got';
+  else if(/(வாங்கின|வாங்கிட்ட|பெற்ற)(ேன்|ோம்)|கிடைத்த|வந்தது/.test(t)) type='got';
+  else if(/(வாங்கின|வாங்கிட்ட|பெற்ற)(ார்|ான்|ாள்|ாங்க)/.test(t)) type='given';
+  else if(/\b(received|got|borrowed)\b|\b(gave|paid|sent) me\b/.test(t)) type='got';
+  else if(/\bi (gave|paid|sent|lent)\b|^(gave|paid|sent|lent)\b/.test(t)) type='given';
+  else if(/\b(gave|paid|sent|returned)\b/.test(t)) type='got';
+  let name=names().sort((a,b)=>b.length-a.length).find(n=>t.includes(n.toLowerCase().replace(/்$/,'')))||'';
+  if(!name){
+    const skip=/^(\d.*|i|me|my|to|from|the|a|of|for|rs\.?|₹.*|rupees?|inr|gave|paid|sent|lent|got|received|borrowed|returned|today|thousand|lakh|நான்|எனக்கு|என்|இன்று|இன்னைக்கு|ரூபாய்.*|ரூபா|ஆயிரம்|லட்சம்|இருந்து|கிட்ட|கிட்டே|இடம்|கடன்|கடனாக|பணம்)$/;
+    const verb=/^(கொடு|குடு|தந்த|வாங்க|வாங்கி|பெற்ற|அனுப்ப|அனுப்பி|கிடைத்த|வந்த)/;
+    name=t.split(/\s+/).map(w=>w.replace(/[.!?,]/g,'')).find(w=>w&&!skip.test(w)&&!verb.test(w))||'';
+    name=name.replace(/(யிடமிருந்து|யிடம்|கிட்ட|க்குக்)$/,'').replace(/(ிடமிருந்து|ிடம்|ுக்கு)$/,'்').replace(/க்கு$/,'');
+    name=name.replace(/^[a-z]/,c=>c.toUpperCase());
+  }
+  return{name,amt,type};
+}
+
+function read(s){
+  $('text').value=s;
+  const p=parse(s);
+  $('name').value=p.name;$('amt').value=p.amt;$('type').value=p.type;
+  $('confirm').hidden=false;
+  $('msg').textContent='சரிபார்க்கவும் / Check the details, then save.';
+}
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+  if(!SR){$('msg').textContent='Voice input is not available in this browser. Use Chrome, or type below.';return}
+  const r=new SR();r.lang=$('lang').value;
+  r.onresult=e=>read(e.results[0][0].transcript);
+  r.onerror=e=>$('msg').textContent='Could not hear you ('+e.error+'). Check microphone permission and try again.';
+  r.onend=()=>$('mic').textContent='🎤 பேசுங்கள் / Speak';
+  $('mic').textContent='கேட்கிறது… / Listening…';
+  r.start();
+};
+$('read').onclick=()=>$('text').value.trim()&&read($('text').value);
+$('cancel').onclick=()=>$('confirm').hidden=true;
+$('save').onclick=()=>{
+  const name=$('name').value.trim(),amt=+$('amt').value,type=$('type').value;
+  if(!name||!(amt>0)||!type){$('msg').textContent='Fill in name, amount and type.';return}
+  data.push({id:Date.now(),date:today(),name,amt,type});
+  const ok=store();
+  $('confirm').hidden=true;$('text').value='';
+  $('month').value=today().slice(0,7);
+  $('msg').textContent=ok?'சேமிக்கப்பட்டது / Saved.':'This browser blocked storage, so the entry will be lost on reload.';
+  render();
+};
+
+function row(table,cells,head){
+  const tr=table.insertRow();
+  cells.forEach(c=>{const el=document.createElement(head?'th':'td');
+    if(c instanceof Node)el.append(c);else el.textContent=c;tr.append(el)});
+  return tr;
+}
+const rs=n=>'₹'+n.toLocaleString('en-IN');
+const sum=(list,type)=>list.filter(e=>e.type===type).reduce((a,e)=>a+e.amt,0);
+const inMonth=()=>data.filter(e=>e.date.startsWith($('month').value)&&(!$('who').value||e.name===$('who').value));
+
+function render(){
+  const sel=$('who').value;
+  $('who').replaceChildren(new Option('All persons',''),...names().map(n=>new Option(n,n)));
+  $('who').value=names().includes(sel)?sel:'';
+  const list=inMonth(),s=$('summary'),t=$('entries');
+  s.replaceChildren();t.replaceChildren();
+  row(s,['Person','Gave','Received','Total balance'],true);
+  const end=$('month').value+'-31';
+  names().filter(n=>!$('who').value||n===$('who').value).forEach(n=>{
+    const mine=list.filter(e=>e.name===n),all=data.filter(e=>e.name===n&&e.date<=end);
+    if(!all.length)return;
+    const bal=sum(all,'given')-sum(all,'got');
+    const td=row(s,[n,rs(sum(mine,'given')),rs(sum(mine,'got')),bal>0?'Owes you '+rs(bal):bal<0?'You owe '+rs(-bal):'Settled']).cells[3];
+    td.className=bal>0?'g':'r';
+  });
+  row(t,['Date / name','Type','Amount',''],true);
+  list.slice().reverse().forEach(e=>{
+    const b=document.createElement('button');b.textContent='Delete';
+    b.onclick=()=>{if(confirm('Delete this entry?')){data=data.filter(x=>x.id!==e.id);store();render()}};
+    row(t,[e.date.slice(5)+' · '+e.name,e.type==='given'?'Gave':'Received',rs(e.amt),b]);
+  });
+}
+$('csv').onclick=()=>{
+  const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const out=[['Date','Name','Type','Amount'],...inMonth().map(e=>[e.date,e.name,e.type==='given'?'Gave':'Received',e.amt])].map(r=>r.map(q).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+out],{type:'text/csv'}));
+  a.download='report-'+$('month').value+'.csv';a.click();
+};
+$('month').value=today().slice(0,7);
+$('month').onchange=$('who').onchange=render;
+render();
+</script>
+</body>
+</html>
