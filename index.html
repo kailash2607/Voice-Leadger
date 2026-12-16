@@ -31,6 +31,7 @@ th:first-child,td:first-child{text-align:left}
 <button id="mic">🎤 பேசுங்கள் / Speak</button>
 <div class="row"><input id="text" placeholder="ரவிக்கு 500 ரூபாய் கொடுத்தேன்"><button id="read" style="flex:0">Read</button></div>
 <p id="msg" role="status">Say a name, an amount, and gave or received.</p>
+<button id="undo" hidden>Undo last entry</button>
 <div id="confirm" hidden>
   <div class="row">
     <input id="name" placeholder="பெயர் / Name">
@@ -60,17 +61,19 @@ function parse(s){
   let amt='',m=t.match(/(\d+(?:\.\d+)?)\s*(ஆயிரம்|thousand|லட்சம்|lakh)?/);
   if(m) amt=+m[1]*(/ஆயிரம்|thousand/.test(m[2])?1e3:/லட்சம்|lakh/.test(m[2])?1e5:1);
   let type='';
-  if(/(கொடுத்த|குடுத்த|தந்த|கொடுத்துட்ட|குடுத்துட்ட|அனுப்பின)(ேன்|ோம்)/.test(t)) type='given';
-  else if(/(கொடுத்த|குடுத்த|தந்த|அனுப்பின)(ார்|ான்|ாள்|ாங்க)/.test(t)) type='got';
-  else if(/(வாங்கின|வாங்கிட்ட|பெற்ற)(ேன்|ோம்)|கிடைத்த|வந்தது/.test(t)) type='got';
-  else if(/(வாங்கின|வாங்கிட்ட|பெற்ற)(ார்|ான்|ாள்|ாங்க)/.test(t)) type='given';
+  if(/(கொடுத்த|குடுத்த|தந்த|கொடுத்துட்ட|குடுத்துட்ட|அனுப்பின|செலுத்தின|கட்டின)(ேன்|ோம்)/.test(t)) type='given';
+  else if(/(கொடுத்த|குடுத்த|தந்த|அனுப்பின|செலுத்தின|கட்டின)(ார்|ான்|ாள்|ாங்க)/.test(t)) type='got';
+  else if(/(வாங்கின|வாங்கிட்ட|பெற்ற|பெற்றுக்கொண்ட|பெற்றுக் கொண்ட)(ேன்|ோம்)|கிடைத்த|வந்தது/.test(t)) type='got';
+  else if(/(வாங்கின|வாங்கிட்ட|பெற்ற|பெற்றுக்கொண்ட|பெற்றுக் கொண்ட)(ார்|ான்|ாள்|ாங்க)/.test(t)) type='given';
+  else if(/ரிசீவ்|ரிசிவ்/.test(t)) type=/பண்ண(ினார்|ினான்|ினாள்|ினாங்க|ார்|ான்|ாள்|ாங்க)/.test(t)?'given':'got';
+  else if(/பெய்ட|பேய்ட/.test(t)) type=/க்கு|பண்ண(ேன்|ினேன்|ோம்)|^(பெய்ட|பேய்ட)/.test(t)?'given':'got';
   else if(/\b(received|got|borrowed)\b|\b(gave|paid|sent) me\b/.test(t)) type='got';
   else if(/\bi (gave|paid|sent|lent)\b|^(gave|paid|sent|lent)\b/.test(t)) type='given';
   else if(/\b(gave|paid|sent|returned)\b/.test(t)) type='got';
   let name=names().sort((a,b)=>b.length-a.length).find(n=>t.includes(n.toLowerCase().replace(/்$/,'')))||'';
   if(!name){
-    const skip=/^(\d.*|i|me|my|to|from|the|a|of|for|rs\.?|₹.*|rupees?|inr|gave|paid|sent|lent|got|received|borrowed|returned|today|thousand|lakh|நான்|எனக்கு|என்|இன்று|இன்னைக்கு|ரூபாய்.*|ரூபா|ஆயிரம்|லட்சம்|இருந்து|கிட்ட|கிட்டே|இடம்|கடன்|கடனாக|பணம்)$/;
-    const verb=/^(கொடு|குடு|தந்த|வாங்க|வாங்கி|பெற்ற|அனுப்ப|அனுப்பி|கிடைத்த|வந்த)/;
+    const skip=/^(\d.*|i|me|my|to|from|the|a|of|for|rs\.?|₹.*|rupees?|inr|gave|paid|sent|lent|got|received|borrowed|returned|today|thousand|lakh|நான்|எனக்கு|என்|இன்று|இன்னைக்கு|ரூபாய்.*|ரூபா|ஆயிரம்|லட்சம்|இருந்து|கிட்ட|கிட்டே|இடம்|கடன்|கடனாக|பணம்|பெய்ட.*|பேய்ட.*|ரிசீவ.*|ரிசிவ.*|பண்ண.*)$/;
+    const verb=/^(கொடு|குடு|தந்த|வாங்க|வாங்கி|பெற்ற|அனுப்ப|அனுப்பி|கிடைத்த|வந்த|செலுத்த|கட்டின|பெற்று|கொண்ட)/;
     name=t.split(/\s+/).map(w=>w.replace(/[.!?,]/g,'')).find(w=>w&&!skip.test(w)&&!verb.test(w))||'';
     name=name.replace(/(யிடமிருந்து|யிடம்|கிட்ட|க்குக்)$/,'').replace(/(ிடமிருந்து|ிடம்|ுக்கு)$/,'்').replace(/க்கு$/,'');
     name=name.replace(/^[a-z]/,c=>c.toUpperCase());
@@ -83,7 +86,9 @@ function read(s){
   const p=parse(s);
   $('name').value=p.name;$('amt').value=p.amt;$('type').value=p.type;
   $('confirm').hidden=false;
-  $('msg').textContent='சரிபார்க்கவும் / Check the details, then save.';
+  $('msg').textContent='சரிபார்க்கவும் / Fill in the missing detail, then save.';
+  $('undo').hidden=true;
+  if(p.name&&p.amt>0&&p.type) $('save').onclick();
 }
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -101,11 +106,15 @@ $('cancel').onclick=()=>$('confirm').hidden=true;
 $('save').onclick=()=>{
   const name=$('name').value.trim(),amt=+$('amt').value,type=$('type').value;
   if(!name||!(amt>0)||!type){$('msg').textContent='Fill in name, amount and type.';return}
-  data.push({id:Date.now(),date:today(),name,amt,type});
+  const id=Date.now();
+  data.push({id,date:today(),name,amt,type});
   const ok=store();
   $('confirm').hidden=true;$('text').value='';
   $('month').value=today().slice(0,7);
   $('msg').textContent=ok?'சேமிக்கப்பட்டது / Saved.':'This browser blocked storage, so the entry will be lost on reload.';
+  if(ok) $('msg').textContent='சேமிக்கப்பட்டது / Saved: '+name+', ₹'+amt+', '+(type==='given'?'I gave':'I received');
+  $('undo').hidden=false;
+  $('undo').onclick=()=>{data=data.filter(x=>x.id!==id);store();$('undo').hidden=true;$('msg').textContent='Entry removed.';render()};
   render();
 };
 
